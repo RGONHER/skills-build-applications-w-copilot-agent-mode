@@ -83,7 +83,8 @@ export async function createTeam(input: unknown) {
     throw Object.assign(new Error('Invalid team members'), { status: 400 });
   }
 
-  const userIds = memberIds?.map((memberId) => new mongoose.Types.ObjectId(memberId as string)) ?? [];
+  const userIds = [...new Set(memberIds?.map((memberId) => new mongoose.Types.ObjectId(memberId as string).toString()) ?? [])]
+    .map((memberId) => new mongoose.Types.ObjectId(memberId));
   if (userIds.length > 0) {
     const existingUsers = await User.find({ _id: { $in: userIds } }).select('_id').lean();
     if (existingUsers.length !== userIds.length) {
@@ -98,6 +99,10 @@ export async function createTeam(input: unknown) {
   });
 
   if (userIds.length > 0) {
+    await Team.updateMany(
+      { _id: { $ne: team._id }, members: { $in: userIds } },
+      { $pull: { members: { $in: userIds } } },
+    );
     await User.updateMany(
       { _id: { $in: userIds } },
       { $set: { team: team._id } },
@@ -149,15 +154,18 @@ export async function suggestWorkouts(userEmail: string) {
 
   const activityType = latestActivity?.type?.toLowerCase() ?? '';
   let focus = user.fitnessGoal;
+  let matchedActivity = false;
 
   if (activityType.includes('strength')) {
     focus = 'strength';
+    matchedActivity = true;
   } else if (activityType.includes('run') || activityType.includes('cycle') || activityType.includes('endurance')) {
     focus = 'endurance';
+    matchedActivity = true;
   }
 
   const workouts = await Workout.find({ focus }).lean();
-  const reason = latestActivity
+  const reason = latestActivity && matchedActivity
     ? `Matched to your ${latestActivity.type} activity`
     : `Matched to your ${focus} fitness goal`;
 
